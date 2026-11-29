@@ -43,6 +43,8 @@
   .box { max-width: 900px; margin: auto; background: var(--card); border: 1px solid #2a2a2a; border-radius: 14px; padding: 24px; }
   .close { float: right; background: none; border: none; color: white; font-size: 30px; cursor: pointer; }
   video { width: 100%; border-radius: 10px; background: #000; margin: 14px 0; }
+  #yt { display: none; width: 100%; aspect-ratio: 16/9; border: 0; border-radius: 10px; background: #000; margin: 14px 0; }
+  .note { color: var(--muted); font-size: 13px; margin: 14px 0 4px; }
   .box h2 { font-family: Cinzel, serif; color: var(--gold); }
   .dl { display: inline-block; background: var(--gold); color: #000; padding: 10px 24px; border-radius: 30px; text-decoration: none; font-weight: 600; margin: 12px 0; }
   .box h3 { margin: 24px 0 10px; font-family: Cinzel, serif; }
@@ -84,8 +86,10 @@
     <h2 id="mTitle"></h2>
     <small id="mMeta"></small>
     <video id="player" controls controlsList="nodownload"></video>
+    <iframe id="yt" title="Watch" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+    <p id="noWatch" class="note" style="display:none">This title is download only. Use the button below.</p>
     <p id="mDesc"></p>
-    <a id="dl" class="dl">⬇ Download</a>
+    <a id="dl" class="dl" target="_blank" rel="noopener">⬇ Download</a>
 
     <h3>Rate &amp; Review</h3>
     <div id="pick"></div>
@@ -135,21 +139,38 @@
       </div>`).join("") || "<p class='empty'>No titles yet. Check back soon!</p>";
   }
 
+  function stopPlayers() {
+    $("player").pause();
+    $("player").removeAttribute("src");
+    $("player").load();
+    $("yt").removeAttribute("src");
+  }
+
   function openVideo(id) {
     current = videos.find((v) => v.id === id);
-    $("player").src = current.file;
+    const hasFile = !!current.file, hasWatch = !!current.watch, hasDl = !!(current.download || current.file);
+
+    stopPlayers();
+    if (hasFile) $("player").src = current.file;
+    $("player").style.display = hasFile ? "block" : "none";
+
+    if (hasWatch) $("yt").src = current.watch;
+    $("yt").style.display = hasWatch ? "block" : "none";
+
+    $("noWatch").style.display = hasFile || hasWatch ? "none" : "block";
+
     $("mTitle").textContent = current.title;
     $("mMeta").textContent = `${current.year} • ${current.genre} • ${current.type === "series" ? "Web Series" : "Movie"}`;
     $("mDesc").textContent = current.description;
     $("dl").href = "/download/" + id;
+    $("dl").style.display = hasDl ? "inline-block" : "none";
     setRating(0);
     showReviews();
     $("modal").classList.add("open");
   }
 
   function closeModal() {
-    $("player").pause();
-    $("player").removeAttribute("src");
+    stopPlayers();
     $("modal").classList.remove("open");
   }
 
