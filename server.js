@@ -14,13 +14,46 @@ const Video = mongoose.model(
   new mongoose.Schema(
     {
       title: String, type: String, genre: String, year: String, description: String,
-      file: String, // video link (Cloudinary)
+      file: String, // video link (Cloudinary), optional
       poster: String, // poster link (Cloudinary)
+      watch: String, // YouTube embed link, optional
+      download: String, // MEGA or Google Drive link, optional
       reviews: [{ name: String, rating: Number, text: String }],
     },
     { toJSON: { virtuals: true } }
   )
 );
+
+// Turn any normal YouTube link into an embed link. Returns "" if it is not a YouTube link.
+function ytEmbed(u) {
+  try {
+    const x = new URL(u);
+    const h = x.hostname.replace(/^www\.|^m\./, "");
+    let id = "";
+    if (h === "youtu.be") id = x.pathname.slice(1).split("/")[0];
+    else if (h === "youtube.com" || h === "youtube-nocookie.com") {
+      if (x.pathname === "/watch") id = x.searchParams.get("v") || "";
+      else {
+        const m = x.pathname.match(/^\/(embed|shorts|live)\/([^/?]+)/);
+        if (m) id = m[2];
+      }
+    }
+    return /^[\w-]{11}$/.test(id) ? "https://www.youtube.com/embed/" + id : "";
+  } catch (e) {
+    return "";
+  }
+}
+
+// Only allow download links from MEGA or Google Drive over https
+function okDownload(u) {
+  try {
+    const x = new URL(u);
+    const h = x.hostname.replace(/^www\./, "");
+    return x.protocol === "https:" && ["mega.nz", "mega.io", "drive.google.com"].includes(h);
+  } catch (e) {
+    return false;
+  }
+}
 
 const app = express();
 app.use(express.json());
@@ -35,14 +68,30 @@ app.post("/sign", (req, res) => {
   res.json({ timestamp, signature, api_key: c.api_key, cloud_name: c.cloud_name });
 });
 
-// Admin step 2: save the movie details (video is already on Cloudinary)
+// Admin step 2: save the movie details.
+// A title can have an uploaded video (file), a YouTube watch link, a MEGA/Drive download link, or any mix.
 app.post("/add", async (req, res) => {
   const b = req.body;
-  if (b.password !== ADMIN_PASSWORD || !String(b.file).startsWith("https://res.cloudinary.com/"))
-    return res.status(401).json({ error: "Not allowed" });
+  if (b.password !== ADMIN_PASSWORD) return res.status(401).json({ error: "Wrong password" });
+
+  const file = String(b.file || "").trim();
+  const watchRaw = String(b.watch || "").trim();
+  const download = String(b.download || "").trim();
+
+  if (!String(b.title || "").trim()) return res.status(400).json({ error: "Title is required" });
+  if (file && !file.startsWith("https://res.cloudinary.com/"))
+    return res.status(400).json({ error: "Invalid video file link" });
+
+  const watch = watchRaw ? ytEmbed(watchRaw) : "";
+  if (watchRaw && !watch) return res.status(400).json({ error: "Watch link must be a YouTube link" });
+  if (download && !okDownload(download))
+    return res.status(400).json({ error: "Download link must be a MEGA or Google Drive link" });
+  if (!file && !watch && !download)
+    return res.status(400).json({ error: "Add a video file, a YouTube link or a download link" });
+
   await Video.create({
     title: b.title, type: b.type, genre: b.genre, year: b.year,
-    description: b.description, file: b.file, poster: b.poster || "",
+    description: b.description, file, poster: b.poster || "", watch, download,
   });
   res.json({ ok: true });
 });
@@ -50,10 +99,12 @@ app.post("/add", async (req, res) => {
 // Everyone: list titles
 app.get("/videos", async (req, res) => res.json(await Video.find().sort({ _id: -1 })));
 
-// Everyone: download
+// Everyone: download (MEGA/Drive link if the title has one, otherwise the uploaded file)
 app.get("/download/:id", async (req, res) => {
   const v = await Video.findById(req.params.id).catch(() => null);
   if (!v) return res.status(404).send("Not found");
+  if (v.download) return res.redirect(v.download);
+  if (!v.file) return res.status(404).send("No download for this title");
   res.redirect(v.file.replace("/upload/", "/upload/fl_attachment/"));
 });
 
