@@ -43,10 +43,11 @@ app.post(
         cleanup();
         return res.status(401).send("Wrong password or no video selected");
       }
-      const video = await cloudinary.uploader.upload_large(files.video[0].path, {
-        resource_type: "video",
-        chunk_size: 20000000,
-      });
+      const videoPath = files.video[0].path;
+      const isBig = files.video[0].size > 90 * 1024 * 1024; // 90 MB
+      const video = isBig
+        ? await cloudinary.uploader.upload_large(videoPath, { resource_type: "video", chunk_size: 20000000 })
+        : await cloudinary.uploader.upload(videoPath, { resource_type: "video" });
       let poster = "";
       if (files.poster) poster = (await cloudinary.uploader.upload(files.poster[0].path)).secure_url;
 
@@ -59,7 +60,8 @@ app.post(
       res.redirect("/");
     } catch (e) {
       cleanup();
-      res.status(500).send("Upload failed: " + (e.message || JSON.stringify(e)));
+      console.log("Upload error:", e);
+      res.status(500).send("Upload failed: " + (e.message || "") + " | code: " + (e.http_code || ""));
     }
   }
 );
