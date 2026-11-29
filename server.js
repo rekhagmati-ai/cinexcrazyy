@@ -2,7 +2,36 @@ const express = require("express");
 const mongoose = require("mongoose");
 const cloudinary = require("cloudinary").v2; // reads CLOUDINARY_URL automatically
 
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "change-me-123";
+const crypto = require("crypto");
+
+// There is no built-in fallback password. If ADMIN_PASSWORD is missing in Render, every admin action is refused.
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "";
+if (!ADMIN_PASSWORD) console.log("WARNING: ADMIN_PASSWORD is not set in Render. Admin actions are disabled.");
+
+const sha = (s) => crypto.createHash("sha256").update(String(s == null ? "" : s)).digest();
+const fails = new Map(); // wrong-password counter per visitor address
+
+// Returns true only if the request carries the right admin password.
+// After 10 wrong tries from one address, that address is blocked for 15 minutes.
+function isAdmin(req, res) {
+  const ip = req.ip || "unknown";
+  const now = Date.now();
+  if (fails.size > 5000) fails.clear();
+  let f = fails.get(ip);
+  if (f && f.reset < now) { fails.delete(ip); f = null; }
+  if (f && f.count >= 10) {
+    res.status(429).json({ error: "Too many wrong passwords. Try again in 15 minutes." });
+    return false;
+  }
+  const ok = ADMIN_PASSWORD && crypto.timingSafeEqual(sha(req.body && req.body.password), sha(ADMIN_PASSWORD));
+  if (!ok) {
+    fails.set(ip, { count: (f ? f.count : 0) + 1, reset: f ? f.reset : now + 15 * 60 * 1000 });
+    res.status(401).json({ error: "Wrong password" });
+    return false;
+  }
+  fails.delete(ip);
+  return true;
+}
 
 mongoose
   .connect(process.env.MONGO_URL)
@@ -99,12 +128,19 @@ const megaOf = (v) => v.mega || (v.download && okMega(v.download) ? v.download :
 const driveOf = (v) => v.gdrive || (v.download && okDrive(v.download) ? v.download : "");
 
 const app = express();
+app.set("trust proxy", 1); // Render sits in front of the site, so this gives each visitor's real address
 app.use(express.json());
 app.use(express.static("public"));
 
+// Admin login check: the admin page calls this before showing the upload, edit and delete tools
+app.post("/login", (req, res) => {
+  if (!isAdmin(req, res)) return;
+  res.json({ ok: true });
+});
+
 // Admin step 1: check password, give the browser a signed permission to upload to Cloudinary
 app.post("/sign", (req, res) => {
-  if (req.body.password !== ADMIN_PASSWORD) return res.status(401).json({ error: "Wrong password" });
+  if (!isAdmin(req, res)) return;
   const c = cloudinary.config();
   const timestamp = Math.round(Date.now() / 1000);
   const signature = cloudinary.utils.api_sign_request({ timestamp }, c.api_secret);
@@ -115,7 +151,7 @@ app.post("/sign", (req, res) => {
 // A title can have an uploaded video, MEGA link, Google Drive link, YouTube link, Instagram preview, or any mix.
 app.post("/add", async (req, res) => {
   const b = req.body;
-  if (b.password !== ADMIN_PASSWORD) return res.status(401).json({ error: "Wrong password" });
+  if (!isAdmin(req, res)) return;
   if (!String(b.title || "").trim()) return res.status(400).json({ error: "Title is required" });
 
   const file = String(b.file || "").trim();
@@ -139,7 +175,7 @@ app.post("/add", async (req, res) => {
 // Admin: change the links of an existing title
 app.post("/update/:id", async (req, res) => {
   const b = req.body;
-  if (b.password !== ADMIN_PASSWORD) return res.status(401).json({ error: "Wrong password" });
+  if (!isAdmin(req, res)) return;
   const v = await Video.findById(req.params.id).catch(() => null);
   if (!v) return res.status(404).json({ error: "Title not found" });
 
@@ -171,7 +207,7 @@ function cloudinaryId(u) {
 
 // Admin: delete a title (and, if possible, its Cloudinary video and poster)
 app.post("/delete/:id", async (req, res) => {
-  if (req.body.password !== ADMIN_PASSWORD) return res.status(401).json({ error: "Wrong password" });
+  if (!isAdmin(req, res)) return;
   const v = await Video.findById(req.params.id).catch(() => null);
   if (!v) return res.status(404).json({ error: "Title not found" });
   await Video.deleteOne({ _id: v._id });
