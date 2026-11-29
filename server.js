@@ -86,4 +86,19 @@ app.post("/review/:id", async (req, res) => {
   res.json(v);
 });
 
+// TEMPORARY: open /test?p=YOUR_ADMIN_PASSWORD to check the Cloudinary connection
+app.get("/test", async (req, res) => {
+  if (req.query.p !== ADMIN_PASSWORD) return res.status(401).send("Wrong password");
+  const c = cloudinary.config();
+  const err = (e) => ({ message: e.message, http_code: e.http_code });
+  const out = { cloud_name: c.cloud_name, api_key: c.api_key, secret_length: (c.api_secret || "").length };
+  try { out.ping = await cloudinary.api.ping(); } catch (e) { out.ping_error = err(e); }
+  try {
+    const tiny = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+    const r = await cloudinary.uploader.upload(tiny, { resource_type: "image" });
+    out.test_upload = "OK " + r.secure_url;
+  } catch (e) { out.upload_error = err(e); }
+  res.json(out);
+});
+
 app.listen(process.env.PORT || 3000, () => console.log("CineXCrazyy is running"));
