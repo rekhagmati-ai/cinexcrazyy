@@ -16,6 +16,7 @@
   button:disabled { opacity: .5; }
   #msg { text-align: center; margin-top: 14px; color: #d4af37; word-break: break-word; }
   a { color: #d4af37; display: block; text-align: center; margin-top: 16px; text-decoration: none; }
+  .hint { font-size: 12px; color: #666; margin: -8px 0 14px; }
 </style>
 </head>
 <body>
@@ -47,8 +48,15 @@
   <label>Poster image (optional, max 10 MB)</label>
   <input type="file" id="poster" accept="image/*">
 
-  <label>Video file (max 100 MB on Cloudinary free plan)</label>
-  <input type="file" id="video" accept="video/*" required>
+  <label>Download link (MEGA or Google Drive, optional)</label>
+  <input type="url" id="download" placeholder="https://mega.nz/file/XXXX#YYYY">
+
+  <label>Watch link (YouTube, optional)</label>
+  <input type="url" id="watch" placeholder="https://youtu.be/XXXXXXXXXXX">
+
+  <label>Video file (optional, max 100 MB on Cloudinary free plan)</label>
+  <input type="file" id="video" accept="video/*">
+  <p class="hint">Add at least one: a download link, a watch link or a video file.</p>
 
   <button id="btn" type="submit">Upload</button>
   <p id="msg"></p>
@@ -84,6 +92,15 @@
 
   $("f").onsubmit = async (e) => {
     e.preventDefault();
+    const videoFile = $("video").files[0];
+    const download = $("download").value.trim();
+    const watch = $("watch").value.trim();
+
+    if (!videoFile && !download && !watch) {
+      $("msg").textContent = "Error: add a download link, a watch link or a video file";
+      return;
+    }
+
     $("btn").disabled = true;
     try {
       $("msg").textContent = "Checking password...";
@@ -97,7 +114,8 @@
 
       let poster = "";
       if ($("poster").files[0]) poster = await send("image", $("poster").files[0], s, "Uploading poster");
-      const file = await send("video", $("video").files[0], s, "Uploading video");
+      let file = "";
+      if (videoFile) file = await send("video", videoFile, s, "Uploading video");
 
       $("msg").textContent = "Saving...";
       const r = await fetch("/add", {
@@ -106,10 +124,15 @@
         body: JSON.stringify({
           password: $("password").value,
           title: $("title").value, type: $("type").value, genre: $("genre").value,
-          year: $("year").value, description: $("description").value, file, poster,
+          year: $("year").value, description: $("description").value,
+          file, poster, download, watch,
         }),
       });
-      if (!r.ok) throw new Error("Could not save the details");
+      if (!r.ok) {
+        let m = "Could not save the details";
+        try { const j = await r.json(); if (j.error) m = j.error; } catch (x) {}
+        throw new Error(m);
+      }
       $("msg").textContent = "Done! Going to the home page...";
       location.href = "/";
     } catch (err) {
