@@ -46,7 +46,8 @@
   #yt { display: none; width: 100%; aspect-ratio: 16/9; border: 0; border-radius: 10px; background: #000; margin: 14px 0; }
   .note { color: var(--muted); font-size: 13px; margin: 14px 0 4px; }
   .box h2 { font-family: Cinzel, serif; color: var(--gold); }
-  .dl { display: inline-block; background: var(--gold); color: #000; padding: 10px 24px; border-radius: 30px; text-decoration: none; font-weight: 600; margin: 12px 0; }
+  .dl { display: inline-block; background: var(--gold); color: #000; padding: 10px 24px; border-radius: 30px; text-decoration: none; font-weight: 600; margin: 8px 8px 8px 0; }
+  #reel { display: block; width: 100%; max-width: 420px; height: 600px; border: 0; border-radius: 10px; background: #000; margin: 10px auto; }
   .box h3 { margin: 24px 0 10px; font-family: Cinzel, serif; }
   #pick span { font-size: 30px; color: #444; cursor: pointer; }
   #pick span.on { color: var(--gold); }
@@ -89,7 +90,13 @@
     <iframe id="yt" title="Watch" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
     <p id="noWatch" class="note" style="display:none">This title is download only. Use the button below.</p>
     <p id="mDesc"></p>
-    <a id="dl" class="dl" target="_blank" rel="noopener">⬇ Download</a>
+
+    <div id="reelWrap" style="display:none">
+      <h3>Preview</h3>
+      <iframe id="reel" title="Preview" loading="lazy" allowfullscreen></iframe>
+    </div>
+
+    <div id="dls"></div>
 
     <h3>Rate &amp; Review</h3>
     <div id="pick"></div>
@@ -144,26 +151,42 @@
     $("player").removeAttribute("src");
     $("player").load();
     $("yt").removeAttribute("src");
+    $("reel").removeAttribute("src");
   }
+
+  // MEGA / Drive link of a title, including links saved by the first version (field "download")
+  const megaOf = (v) => v.mega || (/^https:\/\/(www\.)?mega\.(nz|io)\//.test(v.download || "") ? v.download : "");
+  const driveOf = (v) => v.gdrive || (/^https:\/\/drive\.google\.com\//.test(v.download || "") ? v.download : "");
 
   function openVideo(id) {
     current = videos.find((v) => v.id === id);
-    const hasFile = !!current.file, hasWatch = !!current.watch, hasDl = !!(current.download || current.file);
+    const hasFile = !!current.file, hasWatch = !!current.watch, hasReel = !!current.reel;
+    const dls = [
+      ["mega", "⬇ Download (MEGA)", megaOf(current)],
+      ["drive", "⬇ Download (Google Drive)", driveOf(current)],
+      ["telegram", "⬇ Download (Telegram)", current.telegram],
+      ["diskwala", "⬇ Download (Diskwala)", current.diskwala],
+      ["file", "⬇ Download", current.file],
+    ].filter((d) => d[2]);
+    const hasDl = dls.length > 0;
 
     stopPlayers();
+    if (hasReel) $("reel").src = current.reel;
+    $("reelWrap").style.display = hasReel ? "block" : "none";
+    $("dls").innerHTML = dls.map((d) =>
+      `<a class="dl" href="/download/${esc(id)}?src=${d[0]}" target="${d[0] === "file" ? "_self" : "_blank"}" rel="noopener">${d[1]}</a>`
+    ).join("");
     if (hasFile) $("player").src = current.file;
     $("player").style.display = hasFile ? "block" : "none";
 
     if (hasWatch) $("yt").src = current.watch;
     $("yt").style.display = hasWatch ? "block" : "none";
 
-    $("noWatch").style.display = hasFile || hasWatch ? "none" : "block";
+    $("noWatch").style.display = !hasFile && !hasWatch && hasDl ? "block" : "none";
 
     $("mTitle").textContent = current.title;
     $("mMeta").textContent = `${current.year} • ${current.genre} • ${current.type === "series" ? "Web Series" : "Movie"}`;
     $("mDesc").textContent = current.description;
-    $("dl").href = "/download/" + id;
-    $("dl").style.display = hasDl ? "inline-block" : "none";
     setRating(0);
     showReviews();
     $("modal").classList.add("open");

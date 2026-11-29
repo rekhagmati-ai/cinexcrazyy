@@ -17,10 +17,12 @@
   #msg { text-align: center; margin-top: 14px; color: #d4af37; word-break: break-word; }
   a { color: #d4af37; display: block; text-align: center; margin-top: 16px; text-decoration: none; }
   .hint { font-size: 12px; color: #666; margin: -8px 0 14px; }
+  .sec { font-size: 12px; color: #d4af37; letter-spacing: 2px; margin: 6px 0 10px; border-top: 1px solid #222; padding-top: 14px; }
   .row { display: flex; align-items: center; gap: 10px; border-top: 1px solid #222; padding: 10px 0; margin-top: 8px; }
   .row span { flex: 1; word-break: break-word; font-size: 14px; }
   .row small { color: #777; display: block; }
   .row button { width: auto; background: #8b1c1c; color: #fff; padding: 8px 16px; font-size: 13px; }
+  .row button.edit { background: #2a2a2a; color: #d4af37; }
   #showBtn { background: #222; color: #d4af37; border: 1px solid #333; }
 </style>
 </head>
@@ -53,15 +55,29 @@
   <label>Poster image (optional, max 10 MB)</label>
   <input type="file" id="poster" accept="image/*">
 
-  <label>Download link (MEGA or Google Drive, optional)</label>
-  <input type="url" id="download" placeholder="https://mega.nz/file/XXXX#YYYY">
+  <p class="sec">LINKS (ADD ANY YOU HAVE)</p>
 
-  <label>Watch link (YouTube, optional)</label>
+  <label>Download link: MEGA</label>
+  <input type="url" id="mega" placeholder="https://mega.nz/file/XXXX#YYYY">
+
+  <label>Download link: Google Drive</label>
+  <input type="url" id="gdrive" placeholder="https://drive.google.com/file/d/XXXX/view">
+
+  <label>Download link: Telegram</label>
+  <input type="url" id="telegram" placeholder="https://t.me/channelname/123">
+
+  <label>Download link: Diskwala</label>
+  <input type="url" id="diskwala" placeholder="https://diskwala.com/app/XXXX">
+
+  <label>Watch link: YouTube</label>
   <input type="url" id="watch" placeholder="https://youtu.be/XXXXXXXXXXX">
+
+  <label>Preview link: Instagram reel</label>
+  <input type="url" id="reel" placeholder="https://www.instagram.com/reel/XXXX/">
 
   <label>Video file (optional, max 100 MB on Cloudinary free plan)</label>
   <input type="file" id="video" accept="video/*">
-  <p class="hint">Add at least one: a download link, a watch link or a video file.</p>
+  <p class="hint">Add a video file or at least one link.</p>
 
   <button id="btn" type="submit">Upload</button>
   <p id="msg"></p>
@@ -76,6 +92,83 @@
 
 <script>
   const $ = (id) => document.getElementById(id);
+  let titles = {};
+  const esc = (s) => String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  // MEGA / Drive link of a title, including links saved by the older version (field "download")
+  const megaOf = (v) => v.mega || (/^https:\/\/(www\.)?mega\.(nz|io)\//.test(v.download || "") ? v.download : "");
+  const driveOf = (v) => v.gdrive || (/^https:\/\/drive\.google\.com\//.test(v.download || "") ? v.download : "");
+
+  // Manage titles: show the list with Edit and Delete buttons
+  async function showTitles() {
+    const list = await (await fetch("/videos")).json();
+    titles = {};
+    list.forEach((v) => (titles[v.id] = v));
+    $("list").innerHTML = list.map((v) => `
+      <div class="row">
+        <span>${esc(v.title)}<small>${esc(v.year)} • ${v.type === "series" ? "Series" : "Movie"}</small></span>
+        <button type="button" class="edit" data-edit="${esc(v.id)}">Edit links</button>
+        <button type="button" data-id="${esc(v.id)}" data-title="${esc(v.title)}">Delete</button>
+      </div>`).join("") || "<p class='hint'>No titles yet.</p>";
+  }
+
+  $("showBtn").onclick = showTitles;
+
+  // Edit links: asks for each link in turn. Empty = remove it. Cancel = keep it as it is.
+  async function editLinks(id) {
+    const v = titles[id];
+    if (!v) return;
+    if (!$("password").value) { $("msg").textContent = "Error: type your admin password first"; return; }
+    const ask = (name, current) => {
+      const a = prompt('New ' + name + ' for "' + v.title + '".\nLeave empty to remove it. Cancel to keep it.', current || "");
+      return a === null ? current || "" : a.trim();
+    };
+    // YouTube and Instagram links are saved in embed form, so turn them back into normal links for the box
+    const ytBack = v.watch ? v.watch.replace("https://www.youtube.com/embed/", "https://youtu.be/") : "";
+    const igBack = v.reel ? v.reel.replace(/\/embed\/?$/, "/") : "";
+    const body = {
+      password: $("password").value,
+      mega: ask("MEGA download link", megaOf(v)),
+      gdrive: ask("Google Drive download link", driveOf(v)),
+      telegram: ask("Telegram download link", v.telegram),
+      diskwala: ask("Diskwala download link", v.diskwala),
+      watch: ask("YouTube watch link", ytBack),
+      reel: ask("Instagram reel preview link", igBack),
+    };
+    const r = await fetch("/update/" + id, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (r.ok) { $("msg").textContent = "Links updated."; showTitles(); }
+    else {
+      let m = "Could not update";
+      try { const j = await r.json(); if (j.error) m = j.error; } catch (x) {}
+      $("msg").textContent = "Error: " + m;
+    }
+  }
+
+  $("list").onclick = async (e) => {
+    const eb = e.target.closest("button[data-edit]");
+    if (eb) return editLinks(eb.dataset.edit);
+    const b = e.target.closest("button[data-id]");
+    if (!b) return;
+    if (!$("password").value) { $("msg").textContent = "Error: type your admin password first"; return; }
+    if (!confirm('Delete "' + b.dataset.title + '"? This cannot be undone.')) return;
+    b.disabled = true;
+    const r = await fetch("/delete/" + b.dataset.id, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: $("password").value }),
+    });
+    if (r.ok) { $("msg").textContent = "Deleted."; showTitles(); }
+    else {
+      let m = "Could not delete";
+      try { const j = await r.json(); if (j.error) m = j.error; } catch (x) {}
+      $("msg").textContent = "Error: " + m;
+      b.disabled = false;
+    }
+  };
 
   // send one file straight from the browser to Cloudinary (shows progress)
   function send(kind, file, s, label) {
@@ -101,48 +194,14 @@
     });
   }
 
-  const esc = (s) => String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-
-  // Manage titles: show the list with a Delete button for each title
-  async function showTitles() {
-    const list = await (await fetch("/videos")).json();
-    $("list").innerHTML = list.map((v) => `
-      <div class="row">
-        <span>${esc(v.title)}<small>${esc(v.year)} • ${v.type === "series" ? "Series" : "Movie"}</small></span>
-        <button type="button" data-id="${esc(v.id)}" data-title="${esc(v.title)}">Delete</button>
-      </div>`).join("") || "<p class='hint'>No titles yet.</p>";
-  }
-
-  $("showBtn").onclick = showTitles;
-
-  $("list").onclick = async (e) => {
-    const b = e.target.closest("button[data-id]");
-    if (!b) return;
-    if (!$("password").value) { $("msg").textContent = "Error: type your admin password first"; return; }
-    if (!confirm('Delete "' + b.dataset.title + '"? This cannot be undone.')) return;
-    b.disabled = true;
-    const r = await fetch("/delete/" + b.dataset.id, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password: $("password").value }),
-    });
-    if (r.ok) { $("msg").textContent = "Deleted."; showTitles(); }
-    else {
-      let m = "Could not delete";
-      try { const j = await r.json(); if (j.error) m = j.error; } catch (x) {}
-      $("msg").textContent = "Error: " + m;
-      b.disabled = false;
-    }
-  };
-
   $("f").onsubmit = async (e) => {
     e.preventDefault();
     const videoFile = $("video").files[0];
-    const download = $("download").value.trim();
-    const watch = $("watch").value.trim();
+    const links = {};
+    ["mega", "gdrive", "telegram", "diskwala", "watch", "reel"].forEach((k) => (links[k] = $(k).value.trim()));
 
-    if (!videoFile && !download && !watch) {
-      $("msg").textContent = "Error: add a download link, a watch link or a video file";
+    if (!videoFile && !Object.values(links).some(Boolean)) {
+      $("msg").textContent = "Error: add a video file or at least one link";
       return;
     }
 
@@ -170,7 +229,7 @@
           password: $("password").value,
           title: $("title").value, type: $("type").value, genre: $("genre").value,
           year: $("year").value, description: $("description").value,
-          file, poster, download, watch,
+          file, poster, ...links,
         }),
       });
       if (!r.ok) {
