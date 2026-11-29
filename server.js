@@ -96,6 +96,34 @@ app.post("/add", async (req, res) => {
   res.json({ ok: true });
 });
 
+// Work out the Cloudinary public id from a Cloudinary link (used to clean up files after a delete)
+function cloudinaryId(u) {
+  try {
+    const m = new URL(u).pathname.match(/\/upload\/(?:v\d+\/)?(.+)\.[^./]+$/);
+    return m ? decodeURIComponent(m[1]) : "";
+  } catch (e) {
+    return "";
+  }
+}
+
+// Admin: delete a title (and, if possible, its Cloudinary video and poster)
+app.post("/delete/:id", async (req, res) => {
+  if (req.body.password !== ADMIN_PASSWORD) return res.status(401).json({ error: "Wrong password" });
+  const v = await Video.findById(req.params.id).catch(() => null);
+  if (!v) return res.status(404).json({ error: "Title not found" });
+  await Video.deleteOne({ _id: v._id });
+  // best effort: failing to remove the old files does not undo the delete
+  try {
+    const vid = v.file && cloudinaryId(v.file);
+    if (vid) await cloudinary.uploader.destroy(vid, { resource_type: "video" });
+    const img = v.poster && cloudinaryId(v.poster);
+    if (img) await cloudinary.uploader.destroy(img, { resource_type: "image" });
+  } catch (e) {
+    console.log("Cloudinary cleanup skipped:", e.message);
+  }
+  res.json({ ok: true });
+});
+
 // Everyone: list titles
 app.get("/videos", async (req, res) => res.json(await Video.find().sort({ _id: -1 })));
 
