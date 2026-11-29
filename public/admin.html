@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CineXCrazyy – Admin Upload</title>
+<meta name="robots" content="noindex, nofollow">
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Inter:wght@300;400;600&display=swap" rel="stylesheet">
 <style>
   body { background: #050505; color: #eee; font-family: Inter, Arial, sans-serif; display: flex; justify-content: center; padding: 30px 15px; }
@@ -14,6 +15,7 @@
   input, select, textarea { width: 100%; background: #0a0a0a; border: 1px solid #333; color: white; padding: 10px; border-radius: 8px; margin: 6px 0 14px; font-family: inherit; }
   button { width: 100%; background: #d4af37; border: none; padding: 12px; border-radius: 30px; font-weight: 600; cursor: pointer; font-size: 15px; }
   button:disabled { opacity: .5; }
+  #loginMsg { text-align: center; color: #d4af37; margin-top: 12px; }
   #msg { text-align: center; margin-top: 14px; color: #d4af37; word-break: break-word; }
   a { color: #d4af37; display: block; text-align: center; margin-top: 16px; text-decoration: none; }
   .hint { font-size: 12px; color: #666; margin: -8px 0 14px; }
@@ -31,8 +33,14 @@
   <img src="/logo.jpeg" alt="CXC">
   <h2>ADMIN UPLOAD</h2>
 
-  <label>Admin password</label>
-  <input type="password" id="password" required>
+  <div id="login">
+    <label>Admin password</label>
+    <input type="password" id="password" autocomplete="current-password">
+    <button id="loginBtn" type="button">Login</button>
+    <p id="loginMsg"></p>
+  </div>
+
+  <div id="panel" style="display:none">
 
   <label>Title</label>
   <input type="text" id="title" required>
@@ -83,9 +91,11 @@
   <p id="msg"></p>
 
   <h2 style="margin-top:34px">MANAGE TITLES</h2>
-  <p class="hint">Type your admin password above, then click the button to see your titles.</p>
+  <p class="hint">Click the button to see your titles, then use Edit links or Delete.</p>
   <button id="showBtn" type="button">Show my titles</button>
   <div id="list"></div>
+
+  </div>
 
   <a href="/">← Back to website</a>
 </form>
@@ -113,6 +123,32 @@
   }
 
   $("showBtn").onclick = showTitles;
+
+  // Login: the upload, edit and delete tools only appear after the server accepts the password
+  async function login() {
+    $("loginBtn").disabled = true;
+    $("loginMsg").textContent = "Checking...";
+    try {
+      const r = await fetch("/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: $("password").value }),
+      });
+      if (r.ok) {
+        $("login").style.display = "none";
+        $("panel").style.display = "block";
+      } else {
+        let m = "Wrong password";
+        try { const j = await r.json(); if (j.error) m = j.error; } catch (x) {}
+        $("loginMsg").textContent = m;
+      }
+    } catch (x) {
+      $("loginMsg").textContent = "Network error. Try again.";
+    }
+    $("loginBtn").disabled = false;
+  }
+  $("loginBtn").onclick = login;
+  $("password").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); login(); } };
 
   // Edit links: asks for each link in turn. Empty = remove it. Cancel = keep it as it is.
   async function editLinks(id) {
