@@ -13,43 +13,110 @@
   label { font-size: 13px; color: #888; }
   input, select, textarea { width: 100%; background: #0a0a0a; border: 1px solid #333; color: white; padding: 10px; border-radius: 8px; margin: 6px 0 14px; font-family: inherit; }
   button { width: 100%; background: #d4af37; border: none; padding: 12px; border-radius: 30px; font-weight: 600; cursor: pointer; font-size: 15px; }
+  button:disabled { opacity: .5; }
+  #msg { text-align: center; margin-top: 14px; color: #d4af37; word-break: break-word; }
   a { color: #d4af37; display: block; text-align: center; margin-top: 16px; text-decoration: none; }
 </style>
 </head>
 <body>
-<form action="/upload" method="POST" enctype="multipart/form-data">
+<form id="f">
   <img src="/logo.jpeg" alt="CXC">
   <h2>ADMIN UPLOAD</h2>
 
   <label>Admin password</label>
-  <input type="password" name="password" required>
+  <input type="password" id="password" required>
 
   <label>Title</label>
-  <input type="text" name="title" required>
+  <input type="text" id="title" required>
 
   <label>Type</label>
-  <select name="type">
+  <select id="type">
     <option value="movie">Movie</option>
     <option value="series">Web Series</option>
   </select>
 
   <label>Genre</label>
-  <input type="text" name="genre" placeholder="Action, Drama...">
+  <input type="text" id="genre" placeholder="Action, Drama...">
 
   <label>Year</label>
-  <input type="text" name="year" placeholder="2026">
+  <input type="text" id="year" placeholder="2026">
 
   <label>Description</label>
-  <textarea name="description" rows="3"></textarea>
+  <textarea id="description" rows="3"></textarea>
 
-  <label>Poster image (optional)</label>
-  <input type="file" name="poster" accept="image/*">
+  <label>Poster image (optional, max 10 MB)</label>
+  <input type="file" id="poster" accept="image/*">
 
-  <label>Video file</label>
-  <input type="file" name="video" accept="video/*" required>
+  <label>Video file (max 100 MB on Cloudinary free plan)</label>
+  <input type="file" id="video" accept="video/*" required>
 
-  <button type="submit">Upload</button>
+  <button id="btn" type="submit">Upload</button>
+  <p id="msg"></p>
   <a href="/">← Back to website</a>
 </form>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+
+  // send one file straight from the browser to Cloudinary (shows progress)
+  function send(kind, file, s, label) {
+    return new Promise((resolve, reject) => {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("api_key", s.api_key);
+      fd.append("timestamp", s.timestamp);
+      fd.append("signature", s.signature);
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `https://api.cloudinary.com/v1_1/${s.cloud_name}/${kind}/upload`);
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable) $("msg").textContent = label + " " + Math.round((e.loaded / e.total) * 100) + "%";
+      };
+      xhr.onload = () => {
+        let r = {};
+        try { r = JSON.parse(xhr.responseText); } catch (e) {}
+        if (xhr.status === 200) resolve(r.secure_url);
+        else reject(new Error((r.error && r.error.message) || "Cloudinary error " + xhr.status));
+      };
+      xhr.onerror = () => reject(new Error("Network error"));
+      xhr.send(fd);
+    });
+  }
+
+  $("f").onsubmit = async (e) => {
+    e.preventDefault();
+    $("btn").disabled = true;
+    try {
+      $("msg").textContent = "Checking password...";
+      const sres = await fetch("/sign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: $("password").value }),
+      });
+      if (!sres.ok) throw new Error("Wrong password");
+      const s = await sres.json();
+
+      let poster = "";
+      if ($("poster").files[0]) poster = await send("image", $("poster").files[0], s, "Uploading poster");
+      const file = await send("video", $("video").files[0], s, "Uploading video");
+
+      $("msg").textContent = "Saving...";
+      const r = await fetch("/add", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          password: $("password").value,
+          title: $("title").value, type: $("type").value, genre: $("genre").value,
+          year: $("year").value, description: $("description").value, file, poster,
+        }),
+      });
+      if (!r.ok) throw new Error("Could not save the details");
+      $("msg").textContent = "Done! Going to the home page...";
+      location.href = "/";
+    } catch (err) {
+      $("msg").textContent = "Error: " + err.message;
+      $("btn").disabled = false;
+    }
+  };
+</script>
 </body>
 </html>
