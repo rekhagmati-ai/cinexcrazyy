@@ -1,11 +1,7 @@
 const express = require("express");
-const multer = require("multer");
 const mongoose = require("mongoose");
-const os = require("os");
-const fs = require("fs");
 const cloudinary = require("cloudinary").v2; // reads CLOUDINARY_URL automatically
 
-// These 3 values come from Render "Environment Variables" (never write secrets in code)
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "change-me-123";
 
 mongoose
@@ -29,42 +25,27 @@ const Video = mongoose.model(
 const app = express();
 app.use(express.json());
 app.use(express.static("public"));
-const upload = multer({ dest: os.tmpdir() }); // temporary folder only
 
-// Admin: upload movie / episode
-app.post(
-  "/upload",
-  upload.fields([{ name: "video", maxCount: 1 }, { name: "poster", maxCount: 1 }]),
-  async (req, res) => {
-    const files = req.files || {};
-    const cleanup = () => Object.values(files).flat().forEach((f) => fs.unlink(f.path, () => {}));
-    try {
-      if (req.body.password !== ADMIN_PASSWORD || !files.video) {
-        cleanup();
-        return res.status(401).send("Wrong password or no video selected");
-      }
-      const videoPath = files.video[0].path;
-      const isBig = files.video[0].size > 90 * 1024 * 1024; // 90 MB
-      const video = isBig
-        ? await cloudinary.uploader.upload_large(videoPath, { resource_type: "video", chunk_size: 20000000 })
-        : await cloudinary.uploader.upload(videoPath, { resource_type: "video" });
-      let poster = "";
-      if (files.poster) poster = (await cloudinary.uploader.upload(files.poster[0].path)).secure_url;
+// Admin step 1: check password, give the browser a signed permission to upload to Cloudinary
+app.post("/sign", (req, res) => {
+  if (req.body.password !== ADMIN_PASSWORD) return res.status(401).json({ error: "Wrong password" });
+  const c = cloudinary.config();
+  const timestamp = Math.round(Date.now() / 1000);
+  const signature = cloudinary.utils.api_sign_request({ timestamp }, c.api_secret);
+  res.json({ timestamp, signature, api_key: c.api_key, cloud_name: c.cloud_name });
+});
 
-      await Video.create({
-        title: req.body.title, type: req.body.type, genre: req.body.genre,
-        year: req.body.year, description: req.body.description,
-        file: video.secure_url, poster,
-      });
-      cleanup();
-      res.redirect("/");
-    } catch (e) {
-      cleanup();
-      console.log("Upload error:", e);
-      res.status(500).send("Upload failed: " + (e.message || "") + " | code: " + (e.http_code || ""));
-    }
-  }
-);
+// Admin step 2: save the movie details (video is already on Cloudinary)
+app.post("/add", async (req, res) => {
+  const b = req.body;
+  if (b.password !== ADMIN_PASSWORD || !String(b.file).startsWith("https://res.cloudinary.com/"))
+    return res.status(401).json({ error: "Not allowed" });
+  await Video.create({
+    title: b.title, type: b.type, genre: b.genre, year: b.year,
+    description: b.description, file: b.file, poster: b.poster || "",
+  });
+  res.json({ ok: true });
+});
 
 // Everyone: list titles
 app.get("/videos", async (req, res) => res.json(await Video.find().sort({ _id: -1 })));
@@ -84,21 +65,6 @@ app.post("/review/:id", async (req, res) => {
   v.reviews.push({ name: name.slice(0, 40), rating: Number(rating), text: (text || "").slice(0, 500) });
   await v.save();
   res.json(v);
-});
-
-// TEMPORARY: open /test?p=YOUR_ADMIN_PASSWORD to check the Cloudinary connection
-app.get("/test", async (req, res) => {
-  if (req.query.p !== ADMIN_PASSWORD) return res.status(401).send("Wrong password");
-  const c = cloudinary.config();
-  const err = (e) => ({ message: e.message, http_code: e.http_code });
-  const out = { cloud_name: c.cloud_name, api_key: c.api_key, secret_length: (c.api_secret || "").length };
-  try { out.ping = await cloudinary.api.ping(); } catch (e) { out.ping_error = err(e); }
-  try {
-    const tiny = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
-    const r = await cloudinary.uploader.upload(tiny, { resource_type: "image" });
-    out.test_upload = "OK " + r.secure_url;
-  } catch (e) { out.upload_error = err(e); }
-  res.json(out);
 });
 
 app.listen(process.env.PORT || 3000, () => console.log("CineXCrazyy is running"));
