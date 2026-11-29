@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CineXCrazyy – Watch. Download. Rate.</title>
+<link rel="icon" href="/logo.jpeg">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Inter:wght@300;400;600&display=swap" rel="stylesheet">
+<style>
+  :root { --gold: #d4af37; --bg: #050505; --card: #111; --text: #eee; --muted: #888; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: Inter, Arial, sans-serif; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 10px 6%;
+           background: rgba(0,0,0,.9); border-bottom: 1px solid #222; position: sticky; top: 0; z-index: 10; }
+  .brand { display: flex; align-items: center; gap: 12px; font-family: Cinzel, serif; font-size: 22px; letter-spacing: 3px; }
+  .brand img { height: 52px; mix-blend-mode: screen; }
+  .brand span { color: var(--gold); }
+  #search { background: #111; border: 1px solid #333; color: white; padding: 10px 16px; border-radius: 30px; width: 240px; outline: none; }
+  #search:focus { border-color: var(--gold); }
+
+  .hero { text-align: center; padding: 60px 20px 40px; background: radial-gradient(circle at 50% 0%, #2a2208 0%, var(--bg) 65%); }
+  .hero img { height: 220px; mix-blend-mode: screen; }
+  .hero h1 { font-family: Cinzel, serif; font-size: 44px; letter-spacing: 6px;
+             background: linear-gradient(90deg, #8a6d1d, #f5d76e, #8a6d1d); -webkit-background-clip: text; color: transparent; }
+  .hero p { color: var(--muted); letter-spacing: 4px; margin-top: 10px; font-weight: 300; }
+
+  .tabs { display: flex; justify-content: center; gap: 12px; margin: 20px 0 30px; }
+  .tabs button { background: none; border: 1px solid #333; color: var(--text); padding: 9px 26px; border-radius: 30px; cursor: pointer; letter-spacing: 1px; }
+  .tabs button.active, .tabs button:hover { background: var(--gold); color: #000; border-color: var(--gold); }
+
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 24px; padding: 0 6% 60px; }
+  .card { background: var(--card); border-radius: 12px; overflow: hidden; cursor: pointer; border: 1px solid #1c1c1c; transition: .3s; }
+  .card:hover { transform: translateY(-6px); border-color: var(--gold); box-shadow: 0 10px 30px rgba(212,175,55,.2); }
+  .card img { width: 100%; aspect-ratio: 2/3; object-fit: cover; background: #000; }
+  .info { padding: 12px; }
+  .info h3 { font-size: 15px; margin-bottom: 4px; }
+  .info p, small { color: var(--muted); font-size: 12px; }
+  .stars { color: var(--gold); letter-spacing: 2px; }
+  .empty { grid-column: 1/-1; text-align: center; color: var(--muted); padding: 40px; }
+
+  #modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.92); z-index: 20; overflow-y: auto; padding: 30px 5%; }
+  #modal.open { display: block; }
+  .box { max-width: 900px; margin: auto; background: var(--card); border: 1px solid #2a2a2a; border-radius: 14px; padding: 24px; }
+  .close { float: right; background: none; border: none; color: white; font-size: 30px; cursor: pointer; }
+  video { width: 100%; border-radius: 10px; background: #000; margin: 14px 0; }
+  .box h2 { font-family: Cinzel, serif; color: var(--gold); }
+  .dl { display: inline-block; background: var(--gold); color: #000; padding: 10px 24px; border-radius: 30px; text-decoration: none; font-weight: 600; margin: 12px 0; }
+  .box h3 { margin: 24px 0 10px; font-family: Cinzel, serif; }
+  #pick span { font-size: 30px; color: #444; cursor: pointer; }
+  #pick span.on { color: var(--gold); }
+  .box input, .box textarea { width: 100%; background: #0a0a0a; border: 1px solid #333; color: white; padding: 10px; border-radius: 8px; margin: 8px 0; font-family: inherit; }
+  .box button.post { background: var(--gold); border: none; padding: 10px 28px; border-radius: 30px; font-weight: 600; cursor: pointer; }
+  .rev { border-top: 1px solid #222; padding: 12px 0; }
+  .rev p { color: #bbb; margin-top: 4px; }
+
+  footer { text-align: center; padding: 30px; border-top: 1px solid #1c1c1c; color: var(--muted); font-size: 13px; }
+  footer a { color: var(--gold); text-decoration: none; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand"><img src="/logo.jpeg" alt="CXC"> CINE<span>X</span>CRAZYY</div>
+  <input id="search" placeholder="Search movies & series..." oninput="render()">
+</header>
+
+<section class="hero">
+  <img src="/logo.jpeg" alt="CineXCrazyy">
+  <h1>CINEXCRAZYY</h1>
+  <p>WATCH &nbsp;•&nbsp; DOWNLOAD &nbsp;•&nbsp; RATE</p>
+</section>
+
+<div class="tabs">
+  <button class="active" onclick="setFilter('all', this)">All</button>
+  <button onclick="setFilter('movie', this)">Movies</button>
+  <button onclick="setFilter('series', this)">Web Series</button>
+</div>
+
+<div id="grid"></div>
+
+<div id="modal">
+  <div class="box">
+    <button class="close" onclick="closeModal()">×</button>
+    <h2 id="mTitle"></h2>
+    <small id="mMeta"></small>
+    <video id="player" controls controlsList="nodownload"></video>
+    <p id="mDesc"></p>
+    <a id="dl" class="dl">⬇ Download</a>
+
+    <h3>Rate &amp; Review</h3>
+    <div id="pick"></div>
+    <input id="rName" placeholder="Your name" maxlength="40">
+    <textarea id="rText" rows="3" placeholder="Write your review..." maxlength="500"></textarea>
+    <button class="post" onclick="submitReview()">Post Review</button>
+
+    <h3>Reviews <span class="stars" id="mRating"></span></h3>
+    <div id="reviews"></div>
+  </div>
+</div>
+
+<footer>© 2026 CineXCrazyy • <a href="/admin.html">Admin</a></footer>
+
+<script>
+  let videos = [], filter = "all", current = null, rating = 0;
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const avg = (v) => (v.reviews.length ? v.reviews.reduce((a, r) => a + r.rating, 0) / v.reviews.length : 0);
+  const stars = (n) => "★".repeat(Math.round(n)) + "☆".repeat(5 - Math.round(n));
+
+  $("pick").innerHTML = [1, 2, 3, 4, 5].map((n) => `<span onclick="setRating(${n})">★</span>`).join("");
+
+  async function load() {
+    videos = await (await fetch("/videos")).json();
+    render();
+  }
+
+  function setFilter(f, btn) {
+    filter = f;
+    document.querySelectorAll(".tabs button").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    render();
+  }
+
+  function render() {
+    const q = $("search").value.toLowerCase();
+    const list = videos.filter((v) => (filter === "all" || v.type === filter) && v.title.toLowerCase().includes(q));
+    $("grid").innerHTML = list.map((v) => `
+      <div class="card" onclick="openVideo('${v.id}')">
+        <img src="${v.poster || "/logo.jpeg"}">
+        <div class="info">
+          <h3>${esc(v.title)}</h3>
+          <p>${esc(v.year)} • ${esc(v.genre)} • ${v.type === "series" ? "Series" : "Movie"}</p>
+          <span class="stars">${stars(avg(v))}</span> <small>${avg(v).toFixed(1)} (${v.reviews.length})</small>
+        </div>
+      </div>`).join("") || "<p class='empty'>No titles yet. Check back soon!</p>";
+  }
+
+  function openVideo(id) {
+    current = videos.find((v) => v.id === id);
+    $("player").src = current.file;
+    $("mTitle").textContent = current.title;
+    $("mMeta").textContent = `${current.year} • ${current.genre} • ${current.type === "series" ? "Web Series" : "Movie"}`;
+    $("mDesc").textContent = current.description;
+    $("dl").href = "/download/" + id;
+    setRating(0);
+    showReviews();
+    $("modal").classList.add("open");
+  }
+
+  function closeModal() {
+    $("player").pause();
+    $("player").removeAttribute("src");
+    $("modal").classList.remove("open");
+  }
+
+  function setRating(n) {
+    rating = n;
+    document.querySelectorAll("#pick span").forEach((s, i) => s.classList.toggle("on", i < n));
+  }
+
+  function showReviews() {
+    $("mRating").textContent = `${stars(avg(current))} ${avg(current).toFixed(1)}`;
+    $("reviews").innerHTML = current.reviews.slice().reverse().map((r) => `
+      <div class="rev"><b>${esc(r.name)}</b> <span class="stars">${stars(r.rating)}</span><p>${esc(r.text)}</p></div>`
+    ).join("") || "<p>No reviews yet. Be the first!</p>";
+  }
+
+  async function submitReview() {
+    const name = $("rName").value.trim(), text = $("rText").value.trim();
+    if (!name || !rating) return alert("Please enter your name and pick a star rating");
+    const res = await fetch("/review/" + current.id, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, rating, text }),
+    });
+    if (!res.ok) return alert("Could not post review");
+    current = await res.json();
+    videos = videos.map((v) => (v.id === current.id ? current : v));
+    $("rName").value = $("rText").value = "";
+    setRating(0);
+    showReviews();
+    render();
+  }
+
+  load();
+</script>
+</body>
+</html>
