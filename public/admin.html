@@ -17,6 +17,11 @@
   #msg { text-align: center; margin-top: 14px; color: #d4af37; word-break: break-word; }
   a { color: #d4af37; display: block; text-align: center; margin-top: 16px; text-decoration: none; }
   .hint { font-size: 12px; color: #666; margin: -8px 0 14px; }
+  .row { display: flex; align-items: center; gap: 10px; border-top: 1px solid #222; padding: 10px 0; margin-top: 8px; }
+  .row span { flex: 1; word-break: break-word; font-size: 14px; }
+  .row small { color: #777; display: block; }
+  .row button { width: auto; background: #8b1c1c; color: #fff; padding: 8px 16px; font-size: 13px; }
+  #showBtn { background: #222; color: #d4af37; border: 1px solid #333; }
 </style>
 </head>
 <body>
@@ -60,6 +65,12 @@
 
   <button id="btn" type="submit">Upload</button>
   <p id="msg"></p>
+
+  <h2 style="margin-top:34px">MANAGE TITLES</h2>
+  <p class="hint">Type your admin password above, then click the button to see your titles.</p>
+  <button id="showBtn" type="button">Show my titles</button>
+  <div id="list"></div>
+
   <a href="/">← Back to website</a>
 </form>
 
@@ -89,6 +100,40 @@
       xhr.send(fd);
     });
   }
+
+  const esc = (s) => String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  // Manage titles: show the list with a Delete button for each title
+  async function showTitles() {
+    const list = await (await fetch("/videos")).json();
+    $("list").innerHTML = list.map((v) => `
+      <div class="row">
+        <span>${esc(v.title)}<small>${esc(v.year)} • ${v.type === "series" ? "Series" : "Movie"}</small></span>
+        <button type="button" data-id="${esc(v.id)}" data-title="${esc(v.title)}">Delete</button>
+      </div>`).join("") || "<p class='hint'>No titles yet.</p>";
+  }
+
+  $("showBtn").onclick = showTitles;
+
+  $("list").onclick = async (e) => {
+    const b = e.target.closest("button[data-id]");
+    if (!b) return;
+    if (!$("password").value) { $("msg").textContent = "Error: type your admin password first"; return; }
+    if (!confirm('Delete "' + b.dataset.title + '"? This cannot be undone.')) return;
+    b.disabled = true;
+    const r = await fetch("/delete/" + b.dataset.id, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: $("password").value }),
+    });
+    if (r.ok) { $("msg").textContent = "Deleted."; showTitles(); }
+    else {
+      let m = "Could not delete";
+      try { const j = await r.json(); if (j.error) m = j.error; } catch (x) {}
+      $("msg").textContent = "Error: " + m;
+      b.disabled = false;
+    }
+  };
 
   $("f").onsubmit = async (e) => {
     e.preventDefault();
