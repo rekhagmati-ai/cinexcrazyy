@@ -17,12 +17,27 @@ const Video = mongoose.model(
       file: String, // video link (Cloudinary), optional
       poster: String, // poster link (Cloudinary)
       watch: String, // YouTube embed link, optional
-      download: String, // MEGA or Google Drive link, optional
+      reel: String, // Instagram reel preview (embed link), optional
+      mega: String, // MEGA download link, optional
+      gdrive: String, // Google Drive download link, optional
+      telegram: String, // Telegram download link, optional
+      diskwala: String, // Diskwala download link, optional
+      download: String, // older MEGA/Drive link from the first version, still supported
       reviews: [{ name: String, rating: Number, text: String }],
     },
     { toJSON: { virtuals: true } }
   )
 );
+
+function host(u) {
+  try {
+    const x = new URL(u);
+    if (x.protocol !== "https:") return "";
+    return x.hostname.replace(/^www\.|^m\./, "");
+  } catch (e) {
+    return "";
+  }
+}
 
 // Turn any normal YouTube link into an embed link. Returns "" if it is not a YouTube link.
 function ytEmbed(u) {
@@ -44,16 +59,44 @@ function ytEmbed(u) {
   }
 }
 
-// Only allow download links from MEGA or Google Drive over https
-function okDownload(u) {
+// Turn an Instagram reel/post link into an embed link. Returns "" if it is not one.
+function igEmbed(u) {
   try {
-    const x = new URL(u);
-    const h = x.hostname.replace(/^www\./, "");
-    return x.protocol === "https:" && ["mega.nz", "mega.io", "drive.google.com"].includes(h);
+    if (host(u) !== "instagram.com") return "";
+    const m = new URL(u).pathname.match(/^\/(?:[\w.]+\/)?(reel|reels|p|tv)\/([\w-]+)/);
+    if (!m) return "";
+    return "https://www.instagram.com/" + (m[1] === "reels" ? "reel" : m[1]) + "/" + m[2] + "/embed";
   } catch (e) {
-    return false;
+    return "";
   }
 }
+
+const okMega = (u) => ["mega.nz", "mega.io"].includes(host(u));
+const okDrive = (u) => host(u) === "drive.google.com";
+const okTelegram = (u) => ["t.me", "telegram.me", "telegram.dog"].includes(host(u));
+const okDiskwala = (u) => host(u) === "diskwala.com";
+
+// Check the link fields of a request. Returns { error } or the cleaned links.
+function readLinks(b) {
+  const s = (k) => String(b[k] || "").trim();
+  const mega = s("mega"), gdrive = s("gdrive"), telegram = s("telegram"), diskwala = s("diskwala");
+  const watchRaw = s("watch"), reelRaw = s("reel");
+  if (mega && !okMega(mega)) return { error: "MEGA link must start with https://mega.nz/..." };
+  if (gdrive && !okDrive(gdrive)) return { error: "Google Drive link must start with https://drive.google.com/..." };
+  if (telegram && !okTelegram(telegram)) return { error: "Telegram link must start with https://t.me/..." };
+  if (diskwala && !okDiskwala(diskwala)) return { error: "Diskwala link must start with https://diskwala.com/..." };
+  const watch = watchRaw ? ytEmbed(watchRaw) : "";
+  if (watchRaw && !watch) return { error: "Watch link must be a YouTube link" };
+  const reel = reelRaw ? igEmbed(reelRaw) : "";
+  if (reelRaw && !reel) return { error: "Preview link must be an Instagram reel link" };
+  return { mega, gdrive, telegram, diskwala, watch, reel };
+}
+
+const anyLink = (l) => !!(l.mega || l.gdrive || l.telegram || l.diskwala || l.watch || l.reel);
+
+// The MEGA / Drive link of a title, including links saved by the older version
+const megaOf = (v) => v.mega || (v.download && okMega(v.download) ? v.download : "");
+const driveOf = (v) => v.gdrive || (v.download && okDrive(v.download) ? v.download : "");
 
 const app = express();
 app.use(express.json());
@@ -69,30 +112,50 @@ app.post("/sign", (req, res) => {
 });
 
 // Admin step 2: save the movie details.
-// A title can have an uploaded video (file), a YouTube watch link, a MEGA/Drive download link, or any mix.
+// A title can have an uploaded video, MEGA link, Google Drive link, YouTube link, Instagram preview, or any mix.
 app.post("/add", async (req, res) => {
   const b = req.body;
   if (b.password !== ADMIN_PASSWORD) return res.status(401).json({ error: "Wrong password" });
+  if (!String(b.title || "").trim()) return res.status(400).json({ error: "Title is required" });
 
   const file = String(b.file || "").trim();
-  const watchRaw = String(b.watch || "").trim();
-  const download = String(b.download || "").trim();
-
-  if (!String(b.title || "").trim()) return res.status(400).json({ error: "Title is required" });
   if (file && !file.startsWith("https://res.cloudinary.com/"))
     return res.status(400).json({ error: "Invalid video file link" });
 
-  const watch = watchRaw ? ytEmbed(watchRaw) : "";
-  if (watchRaw && !watch) return res.status(400).json({ error: "Watch link must be a YouTube link" });
-  if (download && !okDownload(download))
-    return res.status(400).json({ error: "Download link must be a MEGA or Google Drive link" });
-  if (!file && !watch && !download)
-    return res.status(400).json({ error: "Add a video file, a YouTube link or a download link" });
+  const l = readLinks(b);
+  if (l.error) return res.status(400).json({ error: l.error });
+  if (!file && !anyLink(l))
+    return res.status(400).json({ error: "Add a video file or at least one link" });
 
   await Video.create({
     title: b.title, type: b.type, genre: b.genre, year: b.year,
-    description: b.description, file, poster: b.poster || "", watch, download,
+    description: b.description, file, poster: b.poster || "",
+    mega: l.mega, gdrive: l.gdrive, telegram: l.telegram, diskwala: l.diskwala,
+    watch: l.watch, reel: l.reel,
   });
+  res.json({ ok: true });
+});
+
+// Admin: change the links of an existing title
+app.post("/update/:id", async (req, res) => {
+  const b = req.body;
+  if (b.password !== ADMIN_PASSWORD) return res.status(401).json({ error: "Wrong password" });
+  const v = await Video.findById(req.params.id).catch(() => null);
+  if (!v) return res.status(404).json({ error: "Title not found" });
+
+  const l = readLinks(b);
+  if (l.error) return res.status(400).json({ error: l.error });
+  if (!v.file && !anyLink(l))
+    return res.status(400).json({ error: "A title needs at least one link or video" });
+
+  v.mega = l.mega;
+  v.gdrive = l.gdrive;
+  v.telegram = l.telegram;
+  v.diskwala = l.diskwala;
+  v.watch = l.watch;
+  v.reel = l.reel;
+  v.download = ""; // old single link is now held in mega / gdrive
+  await v.save();
   res.json({ ok: true });
 });
 
@@ -127,13 +190,22 @@ app.post("/delete/:id", async (req, res) => {
 // Everyone: list titles
 app.get("/videos", async (req, res) => res.json(await Video.find().sort({ _id: -1 })));
 
-// Everyone: download (MEGA/Drive link if the title has one, otherwise the uploaded file)
+// Everyone: download. ?src=mega|drive|telegram|diskwala|file picks the source; otherwise the first one the title has.
 app.get("/download/:id", async (req, res) => {
   const v = await Video.findById(req.params.id).catch(() => null);
   if (!v) return res.status(404).send("Not found");
-  if (v.download) return res.redirect(v.download);
-  if (!v.file) return res.status(404).send("No download for this title");
-  res.redirect(v.file.replace("/upload/", "/upload/fl_attachment/"));
+  const links = {
+    mega: megaOf(v),
+    drive: driveOf(v),
+    telegram: v.telegram || "",
+    diskwala: v.diskwala || "",
+    file: v.file ? v.file.replace("/upload/", "/upload/fl_attachment/") : "",
+  };
+  const src = String(req.query.src || "");
+  const picked = Object.prototype.hasOwnProperty.call(links, src) ? links[src] : "";
+  const link = picked || links.mega || links.drive || links.telegram || links.diskwala || links.file;
+  if (!link) return res.status(404).send("No download for this title");
+  res.redirect(link);
 });
 
 // Everyone: rate + review
